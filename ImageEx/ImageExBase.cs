@@ -319,11 +319,18 @@ namespace ImageEx
             ApplyLazyLoadingViewportState(controlRect.IntersectsWith(hostRect));
         }
 
-        private void InvalidateLazyLoading(Rect effectiveViewport)
+        internal void InvalidateLazyLoading(Rect effectiveViewport)
         {
             if (!IsLoaded)
             {
                 _isInViewport = false;
+                return;
+            }
+
+            // Nested scrollers can report Rect.Empty while a strip is outside the page viewport.
+            if (effectiveViewport.IsEmpty || effectiveViewport.Height < 0)
+            {
+                ApplyLazyLoadingViewportState(false);
                 return;
             }
 
