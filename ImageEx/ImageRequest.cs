@@ -34,4 +34,8 @@ public sealed class ImageRequest
     }
 
     public IReadOnlyList<ImageRequestCandidate> Candidates { get; }
+
+    /// <summary>Reads the first cached raster's oriented pixel size without fetching or decoding pixels.</summary>
+    public Task<Size?> GetCachedNaturalSizeAsync(CancellationToken token = default) =>
+        Cache.ImageExCacheManager.Instance.GetCachedNaturalSizeAsync(this, token);
 }
