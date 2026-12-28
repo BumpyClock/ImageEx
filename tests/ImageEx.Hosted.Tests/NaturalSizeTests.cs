@@ -16,15 +16,21 @@ public sealed class NaturalSizeTests
         var missing = TestUris.Next("missing.png");
         var original = TestUris.Next("original.png");
         var handler = new FixtureHandler().Serve(original, await ImageFixtures.PngAsync(600, 320, Bgra.Green));
+        var vector = TestUris.Next("vector.svg");
+        handler.Serve(vector, ImageFixtures.Svg(64, 48, "#ff0000"), "image/svg+xml");
         var gate = handler.ServeGated(missing, []);
         await using var manager = new ImageExCacheManager(directory.Path, handler);
         var fallback = new ImageRequestCandidate(original, ImageRequestMode.Original);
-        var request = new ImageRequest([new ImageRequestCandidate(missing), fallback]);
+        var request = new ImageRequest([new ImageRequestCandidate(missing), new ImageRequestCandidate(vector), fallback]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
             Assert.IsNull(await manager.GetCachedNaturalSizeAsync(request, timeout.Token));
             await using var harness = await ControlHarness.CreateAsync(manager, control => control.DecodePixelWidth = 92);
+            await using var svg = await ControlHarness.CreateAsync(manager);
+            svg.Control.Source = vector;
+            await svg.WaitForOpenedAsync();
+            Assert.IsNull(await manager.GetCachedNaturalSizeAsync(request, timeout.Token));
             harness.Control.Source = new ImageRequest([fallback]);
             await harness.WaitForOpenedAsync();
             var cached = await manager.GetCachedNaturalSizeAsync(request, timeout.Token);

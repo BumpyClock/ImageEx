@@ -478,7 +478,7 @@ internal sealed partial class ImageExCacheManager : IDisposable, IAsyncDisposabl
                 if (!_diskCache.TryGetEntry(key, out var entry) || entry is null ||
                     (DateTimeOffset.UtcNow - entry.DownloadedUtc).TotalDays >= MaxCacheDays)
                     continue;
-                if (entry.Extension == ".svg") return null;
+                if (entry.Extension == ".svg") continue;
 
                 try
                 {
