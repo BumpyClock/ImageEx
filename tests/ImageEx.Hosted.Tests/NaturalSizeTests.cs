@@ -10,6 +10,40 @@ namespace ImageEx.Hosted.Tests;
 public sealed class NaturalSizeTests
 {
     [UITestMethod]
+    public async Task Cached_size_skips_missing_routes_without_download_and_uses_original_pixels()
+    {
+        using var directory = new TempCacheDirectory();
+        var missing = TestUris.Next("missing.png");
+        var original = TestUris.Next("original.png");
+        var handler = new FixtureHandler().Serve(original, await ImageFixtures.PngAsync(600, 320, Bgra.Green));
+        var vector = TestUris.Next("vector.svg");
+        handler.Serve(vector, ImageFixtures.Svg(64, 48, "#ff0000"), "image/svg+xml");
+        var gate = handler.ServeGated(missing, []);
+        await using var manager = new ImageExCacheManager(directory.Path, handler);
+        var fallback = new ImageRequestCandidate(original, ImageRequestMode.Original);
+        var request = new ImageRequest(new[] { new ImageRequestCandidate(missing), new ImageRequestCandidate(vector), fallback });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            Assert.IsNull(await manager.GetCachedNaturalSizeAsync(request, timeout.Token));
+            await using var harness = await ControlHarness.CreateAsync(manager, control => control.DecodePixelWidth = 92);
+            await using var svg = await ControlHarness.CreateAsync(manager);
+            svg.Control.Source = vector;
+            await svg.WaitForOpenedAsync();
+            Assert.IsNull(await manager.GetCachedNaturalSizeAsync(request, timeout.Token));
+            harness.Control.Source = new ImageRequest(new[] { fallback });
+            await harness.WaitForOpenedAsync();
+            var cached = await manager.GetCachedNaturalSizeAsync(request, timeout.Token);
+            Assert.AreEqual(new Size(600, 320), cached.GetValueOrDefault());
+            Assert.IsFalse(gate.Started.IsCompleted);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [UITestMethod]
     public async Task Direct_and_ordered_loads_report_natural_size_independent_of_decode_size()
     {
         using var directory = new TempCacheDirectory();

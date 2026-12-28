@@ -463,6 +463,47 @@ internal sealed partial class ImageExCacheManager : IDisposable, IAsyncDisposabl
         }
     }
 
+    internal async Task<Size?> GetCachedNaturalSizeAsync(ImageRequest request, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        BeginOperation();
+        try
+        {
+            await _diskCache.EnsureMetadataLoadedAsync().ConfigureAwait(false);
+            foreach (var candidate in request.Candidates)
+            {
+                token.ThrowIfCancellationRequested();
+                var key = ImageExDiskCache.ComputeSourceCacheKey(candidate.Uri);
+                if (candidate.Mode == ImageRequestMode.Original) key = "original-" + key;
+                if (!_diskCache.TryGetEntry(key, out var entry) || entry is null ||
+                    (DateTimeOffset.UtcNow - entry.DownloadedUtc).TotalDays >= MaxCacheDays)
+                    continue;
+                if (entry.Extension == ".svg") continue;
+
+                try
+                {
+                    using var file = File.Open(_diskCache.GetFilePath(key, entry.Extension), FileMode.Open,
+                        FileAccess.Read, FileShare.Read | FileShare.Delete);
+                    using var stream = file.AsRandomAccessStream();
+                    var raster = await CreateRasterDecoderAsync(stream, 0, 0, DecodePixelType.Physical, 1,
+                        token, returnNullOnCancellation: false).ConfigureAwait(false);
+                    if (raster is { } image)
+                        return new Size(image.Dimensions.NaturalWidth, image.Dimensions.NaturalHeight);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    Debug.WriteLine($"[ImageExCache] Cached image unavailable: {error.GetType().Name}");
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            EndOperation();
+        }
+    }
+
     private async Task<ImageSource?> TryLoadDiskEntryAsync(
         string key, Uri uri, CacheEntry entry, int decodeWidth, int decodeHeight,
         DecodePixelType decodeType, DispatcherQueue? dispatcherQueue, double dpiScale,
